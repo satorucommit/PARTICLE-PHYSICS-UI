@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Particle Physics Interface | Reactor Core</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+        :root {
+            --matter: #00ffff;
+            --matter-dim: rgba(0, 255, 255, 0.15);
+            --antimatter: #ff00ff;
+            --antimatter-dim: rgba(255, 0, 255, 0.15);
+            --bg: #020205;
+            --panel-bg: rgba(5, 5, 12, 0.65);
+            --text-main: #e0e0e0;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body, html {
+            width: 100%; height: 100%;
+            background-color: var(--bg);
+            font-family: 'Share Tech Mono', monospace;
+            color: var(--text-main);
+            overflow: hidden;
+            user-select: none;
+            perspective: 1000px; /* Enables 3D tilt */
+        }
+
+        /* --- PHYSICS ENGINE --- */
+        #physics-canvas {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1;
+        }
+
+        /* --- CRT OVERLAY --- */
+        .crt-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), 
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 3px, 3px 100%;
+            z-index: 10;
+            pointer-events: none;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
+        }
+
+        /* --- HUD LAYER --- */
+        #hud-container {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 5;
+            pointer-events: none;
+            display: grid;
+            grid-template-columns: 280px 1fr 280px;
+            grid-template-rows: 90px 1fr 180px;
+            padding: 30px;
+            gap: 20px;
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid #222;
+            backdrop-filter: blur(8px);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .matter-panel {
+            border-left: 4px solid var(--matter);
+            box-shadow: inset 10px 0 20px -10px var(--matter-dim);
+        }
+
+        .antimatter-panel {
+            border-right: 4px solid var(--antimatter);
+            box-shadow: inset -10px 0 20px -10px var(--antimatter-dim);
+        }
+
+        h1, h2, h3 { font-weight: normal; letter-spacing: 2px; text-transform: uppercase; }
+
+        .title-bar {
+            grid-column: 1 / -1;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 2px solid #333;
+            background: linear-gradient(90deg, var(--panel-bg) 0%, transparent 50%, var(--panel-bg) 100%);
+        }
+
+        .title-bar h1 { font-size: 1.8rem; text-shadow: 0 0 10px var(--text-main); }
+        .subtitle { color: #888; font-size: 0.8rem; margin-top: 5px; }
+
+        .data-row {
+            display: flex; justify-content: space-between;
+            margin-top: 12px; font-size: 0.95rem;
+            border-bottom: 1px dotted #444; padding-bottom: 4px;
+        }
+
+        .matter-text { color: var(--matter); text-shadow: 0 0 8px var(--matter); }
+        .antimatter-text { color: var(--antimatter); text-shadow: 0 0 8px var(--antimatter); }
+        .warning-text { color: #ff3333; text-shadow: 0 0 8px #ff3333; animation: blink 1s infinite; }
+
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        /* Glitch Effect */
+        .glitch { position: relative; }
+        .glitch::before, .glitch::after {
+            content: attr(data-text); position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg);
+        }
+        .glitch::before { left: 2px; text-shadow: -1px 0 red; animation: glitch-anim-1 2s infinite linear alternate-reverse; }
+        .glitch::after { left: -2px; text-shadow: -1px 0 blue; animation: glitch-anim-2 3s infinite linear alternate-reverse; }
+        
+        @keyframes glitch-anim-1 {
+            0% { clip-path: inset(20% 0 80% 0); }
+            20% { clip-path: inset(60% 0 10% 0); }
+            40% { clip-path: inset(40% 0 50% 0); }
+            60% { clip-path: inset(80% 0 5% 0); }
+            80% { clip-path: inset(10% 0 70% 0); }
+            100% { clip-path: inset(30% 0 20% 0); }
+        }
+        @keyframes glitch-anim-2 {
+            0% { clip-path: inset(10% 0 60% 0); }
+            20% { clip-path: inset(80% 0 5% 0); }
+            40% { clip-path: inset(30% 0 20% 0); }
+            60% { clip-path: inset(70% 0 10% 0); }
+            80% { clip-path: inset(20% 0 50% 0); }
+            100% { clip-path: inset(50% 0 30% 0); }
+        }
+
+        /* Status Bars */
+        .bar-container { width: 100%; height: 8px; background: #111; margin-top: 6px; border: 1px solid #333; position: relative; overflow: hidden; }
+        .bar { height: 100%; transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .bar.matter { background: var(--matter); box-shadow: 0 0 15px var(--matter); }
+        .bar.antimatter { background: var(--antimatter); box-shadow: 0 0 15px var(--antimatter); }
+
+        /* Central Targeting Reticle */
+        #reticle {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 400px; height: 400px; border: 1px dashed rgba(255, 255, 255, 0.1);
+            border-radius: 50%; z-index: 2; pointer-events: none;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #reticle::before {
+            content: ''; position: absolute; width: 100%; height: 1px; background: rgba(255,255,255,0.05);
+        }
+        #reticle::after {
+            content: ''; position: absolute; width: 1px; height: 100%; background: rgba(255,255,255,0.05);
+        }
+        .core-ring {
+            width: 200px; height: 200px; border: 2px solid rgba(255, 255, 255, 0.15);
+            border-radius: 50%; border-top-color: var(--matter); border-bottom-color: var(--antimatter);
+            animation: spin 8s linear infinite;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* Terminal Logs */
+        .bottom-console {
+            grid-column: 1 / -1; border-top: 2px solid #333;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+            font-size: 0.85rem; color: #888; overflow: hidden;
+        }
+        .log-window { height: 100%; overflow-y: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+        .log-entry { margin-bottom: 4px; font-family: monospace; }
+        .log-highlight { color: #fff; }
+
+    </style>
+</head>
+<body>
+
+    <div class="crt-overlay"></div>
+    <canvas id="physics-canvas"></canvas>
+
+    <div id="reticle"><div class="core-ring"></div></div>
+
+    <div id="hud-container">
+        <div class="panel title-bar">
+            <div>
+                <h1 class="glitch" data-text="NEURAL REACTOR V4.0">NEURAL REACTOR V4.0</h1>
+                <div class="subtitle">> GEN_AI ROUTING: SECURE | MAGNETIC CONTAINMENT: ACTIVE</div>
+            </div>
+            <div style="text-align: right;">
+                <div class="matter-text" style="font-size: 1.2rem;" id="matter-count">MATTER: 0</div>
+                <div class="antimatter-text" style="font-size: 1.2rem;" id="antimatter-count">ANTIMATTER: 0</div>
+            </div>
+        </div>
+
+        <div class="panel matter-panel">
+            <h2 class="matter-text">BARYONIC FIELD</h2>
+            <div class="data-row"><span>Flux Variance:</span><span id="m-flux">0.024</span></div>
+            <div class="data-row"><span>Vector Trajectory:</span><span id="m-vec">STABLE</span></div>
+            <div class="data-row"><span>Core Temp:</span><span id="m-temp">3,400 K</span></div>
+            
+            <div style="margin-top: auto;">
+                <span style="font-size: 0.8rem;">RESONANCE SHIELD</span>
+                <div class="bar-container"><div class="bar matter" id="m-stab" style="width: 85%;"></div></div>
+            </div>
+        </div>
+
+        <div></div> <div class="panel antimatter-panel">
+            <h2 class="antimatter-text">POSITRON MATRIX</h2>
+            <div class="data-row"><span>Containment Pressure:</span><span id="a-pres">12.4 Pa</span></div>
+            <div class="data-row"><span>Annihilation Rate:</span><span id="a-rate" class="warning-text">ELEVATED</span></div>
+            <div class="data-row"><span>Core Temp:</span><span id="a-temp">-2,100 K</span></div>
+
+            <div style="margin-top: auto;">
+                <span style="font-size: 0.8rem;">MAGNETIC INTEGRITY</span>
+                <div class="bar-container"><div class="bar antimatter" id="a-stab" style="width: 92%;"></div></div>
+            </div>
+        </div>
+
+        <div class="panel bottom-console">
+            <div class="log-window" id="sys-logs">
+                <div class="log-entry">> Initializing neural prediction algorithms...</div>
+                <div class="log-entry">> Awaiting kinetic input. <span class="log-highlight">[CLICK TO INITIATE SHOCKWAVE]</span></div>
+            </div>
+            <div style="text-align: right; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                    <div style="color: #555;">SYSTEM DIAGNOSTICS</div>
+                    <div id="mouse-coords">TARGET X: 0000 | Y: 0000</div>
+                    <div id="active-bursts">KINETIC BURSTS: 0</div>
+                </div>
+                <div style="font-size: 2rem; opacity: 0.2; font-weight: bold; letter-spacing: 5px;">A.I. CORE</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('physics-canvas');
+        const ctx = canvas.getContext('2d');
+        const hud = document.getElementById('hud-container');
+        const sysLogs = document.getElementById('sys-logs');
+
+        let width, height;
+        let particles = [];
+        let shockwaves = [];
+        const PARTICLE_COUNT = 180;
+        const CONNECTION_DIST = 130;
+        const ANNIHILATION_DIST = 8;
+
+        let mouse = { x: null, y: null, active: false };
+
+        window.addEventListener('resize', resizeCanvas);
+        
+        // 3D HUD Tilt & Mouse Tracking
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            mouse.active = true;
+            
+            document.getElementById('mouse-coords').innerText = 
+                `TARGET X: ${Math.round(e.clientX).toString().padStart(4, '0')} | Y: ${Math.round(e.clientY).toString().padStart(4, '0')}`;
+
+            // Calculate Parallax Tilt
+            let xAxis = (window.innerWidth / 2 - e.pageX) / 60;
+            let yAxis = (window.innerHeight / 2 - e.pageY) / 60;
+            hud.style.transform = `rotateY(${-xAxis}deg) rotateX(${yAxis}deg)`;
+        });
+
+        window.addEventListener('mouseout', () => {
+            mouse.active = false;
+            hud.style.transform = `rotateY(0deg) rotateX(0deg)`; // Reset tilt
+        });
+
+        // Kinetic Shockwave on Click
+        window.addEventListener('mousedown', (e) => {
+            shockwaves.push({ x: e.clientX, y: e.clientY, radius: 0, maxRadius: 400, force: 15 });
+            addLog(`> Kinetic shockwave deployed at [${e.clientX}, ${e.clientY}]`, 'log-highlight');
+        });
+
+        function resizeCanvas() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function addLog(text, className = '') {
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${className}`;
+            entry.innerHTML = text;
+            sysLogs.appendChild(entry);
+            if (sysLogs.children.length > 4) sysLogs.removeChild(sysLogs.firstChild);
+        }
+
+        class Particle {
+            constructor() { this.spawn(); }
+
+            spawn() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 3;
+                this.vy = (Math.random() - 0.5) * 3;
+                this.radius = Math.random() * 2.5 + 1;
+                this.type = Math.random() > 0.5 ? 'matter' : 'antimatter';
+                this.color = this.type === 'matter' ? '#00ffff' : '#ff00ff';
+                this.mass = this.radius;
+            }
+
+            update() {
+                // Gravity Well
+                if (mouse.active) {
+                    let dx = mouse.x - this.x;
+                    let dy = mouse.y - this.y;
+                    let dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 400) {
+                        let force = (500 / (dist * dist));
+                        if (force > 1.5) force = 1.5;
+                        
+                        // Matter attracts, Antimatter repels
+                        let dir = this.type === 'matter' ? 1 : -1;
+                        this.vx += (dx / dist) * force * dir;
+                        this.vy += (dy / dist) * force * dir;
+                    }
+                }
+
+                // Shockwave Interaction
+                shockwaves.forEach(sw => {
+                    let dx = this.x - sw.x;
+                    let dy = this.y - sw.y;
+                    let dist = Math.sqrt(dx * dx + dy * dy);
+                    // If particle is riding the shockwave edge
+                    if (Math.abs(dist - sw.radius) < 20) {
+                        let pushDirX = dx / dist;
+                        let pushDirY = dy / dist;
+                        this.vx += pushDirX * (sw.force / this.mass);
+                        this.vy += pushDirY * (sw.force / this.mass);
+                    }
+                });
+
+                // Friction & Movement
+                this.vx *= 0.96;
+                this.vy *= 0.96;
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Screen Bounds Wrap
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 12;
+                ctx.shadowColor = this.color;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        function init() {
+            resizeCanvas();
+            particles = [];
+            for (let i = 0; i < PARTICLE_COUNT; i++) particles.push(new Particle());
+            updateCounts();
+        }
+
+        function updateCounts() {
+            let mCount = particles.filter(p => p.type === 'matter').length;
+            let aCount = particles.length - mCount;
+            document.getElementById('matter-count').innerText = `MATTER: ${mCount}`;
+            document.getElementById('antimatter-count').innerText = `ANTIMATTER: ${aCount}`;
+        }
+
+        function handleInteractions() {
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    let p1 = particles[i];
+                    let p2 = particles[j];
+                    
+                    if (p1.type !== p2.type) {
+                        let dx = p1.x - p2.x;
+                        let dy = p1.y - p2.y;
+                        let dist = Math.sqrt(dx * dx + dy * dy);
+
+                        // Magnetic Connection Lines
+                        if (dist < CONNECTION_DIST) {
+                            ctx.beginPath();
+                            let alpha = 1 - (dist / CONNECTION_DIST);
+                            ctx.strokeStyle = `rgba(220, 220, 255, ${alpha * 0.6})`;
+                            ctx.lineWidth = 1;
+                            ctx.moveTo(p1.x, p1.y);
+                            ctx.lineTo(p2.x, p2.y);
+                            ctx.stroke();
+                        }
+
+                        // Annihilation Event (Too Close)
+                        if (dist < ANNIHILATION_DIST) {
+                            // Draw flash
+                            ctx.beginPath();
+                            ctx.arc(p1.x + dx/2, p1.y + dy/2, 20, 0, Math.PI*2);
+                            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                            ctx.fill();
+                            
+                            // Respawn particles
+                            p1.spawn();
+                            p2.spawn();
+                        }
+                    }
+                }
+            }
+        }
+
+        function drawShockwaves() {
+            document.getElementById('active-bursts').innerText = `KINETIC BURSTS: ${shockwaves.length}`;
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                let sw = shockwaves[i];
+                sw.radius += 12; // Expansion speed
+                sw.force *= 0.95; // Force decay
+                
+                ctx.beginPath();
+                ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(255, 255, 255, ${1 - (sw.radius / sw.maxRadius)})`;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                if (sw.radius > sw.maxRadius) shockwaves.splice(i, 1);
+            }
+        }
+
+        // Fake Data Feeds for UI
+        setInterval(() => {
+            document.getElementById('m-temp').innerText = (3000 + Math.random() * 800).toFixed(0) + ' K';
+            document.getElementById('a-temp').innerText = (-2000 - Math.random() * 500).toFixed(0) + ' K';
+            document.getElementById('m-flux').innerText = (Math.random() * 0.1).toFixed(4);
+            document.getElementById('m-stab').style.width = (75 + Math.random() * 25) + '%';
+            document.getElementById('a-stab').style.width = (75 + Math.random() * 25) + '%';
+        }, 1000);
+
+        function animate() {
+            // Motion blur trail effect
+            ctx.fillStyle = 'rgba(2, 2, 5, 0.4)';
+            ctx.fillRect(0, 0, width, height);
+
+            handleInteractions();
+            drawShockwaves();
+
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        init();
+        animate();
+    </script>
+</body>
+</html>
